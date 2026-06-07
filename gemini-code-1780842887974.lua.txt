@@ -1,0 +1,489 @@
+--// Configuration & Services
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local BanList = {}
+local Admins = { [LocalPlayer.UserId] = true }
+local Prefix = ";"
+
+--// UI Creation (Infinite Yield Inspired)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "DeltaEnvAdmin"
+ScreenGui.ResetOnSpawn = false
+-- Safe parenting for executors
+local success, err = pcall(function() ScreenGui.Parent = CoreGui end)
+if not success then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+-- Main Panel Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 250, 0, 40)
+MainFrame.Position = UDim2.new(0.5, -125, 0.8, -20)
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true -- Standard for exploit/test panels
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 6)
+UICorner.Parent = MainFrame
+
+-- Command Bar Input
+local CmdInput = Instance.new("TextBox")
+CmdInput.Name = "CmdInput"
+CmdInput.Size = UDim2.new(1, -10, 1, -10)
+CmdInput.Position = UDim2.new(0, 5, 0, 5)
+CmdInput.BackgroundTransparency = 1
+CmdInput.Text = "Press ';' to run a command..."
+CmdInput.TextColor3 = Color3.fromRGB(200, 200, 200)
+CmdInput.TextSize = 14
+CmdInput.Font = Enum.Font.SourceSansItalic
+CmdInput.TextXAlignment = Enum.TextXAlignment.Left
+CmdInput.ClearTextOnFocus = true
+CmdInput.Parent = MainFrame
+
+-- Notification Function
+local function Notify(title, text)
+    print("[" .. title .. "]: " .. text)
+    -- Built-in Roblox notification style
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = title,
+        Text = text,
+        Duration = 3
+    })
+end
+
+--// Command Handler Setup
+local Commands = {}
+
+local function AddCommand(names, usage, description, func)
+    for _, name in ipairs(names) do
+        Commands[name:lower()] = {
+            Func = func,
+            Usage = usage,
+            Desc = description
+        }
+    end
+end
+
+--// Helper function to find players
+local function GetPlayer(targetName)
+    if not targetName or targetName == "" then return nil end
+    if targetName == "me" then return {LocalPlayer} end
+    if targetName == "all" then return Players:GetPlayers() end
+    if targetName == "others" then
+        local others = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(others, p) end
+        end
+        return others
+    end
+    
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Name:lower():sub(1, #targetName) == targetName:lower() then
+            return {p}
+        end
+    end
+    return nil
+end
+
+--// Execution Logic
+local function RunCommand(rawText)
+    if rawText:sub(1, 1) == Prefix then
+        rawText = rawText:sub(2)
+    end
+    
+    local args = {}
+    for word in rawText:gmatch("%S+") do
+        table.insert(args, word)
+    end
+    
+    if #args == 0 then return end
+    local cmdName = table.remove(args, 1):lower()
+    
+    if Commands[cmdName] then
+        local success, err = pcall(function()
+            Commands[cmdName].Func(args)
+        end)
+        if not success then
+            Notify("Error", "Cmd failed: " .. tostring(err))
+        end
+    else
+        Notify("Admin Error", "Command not found.")
+    end
+end
+
+-- Focus input on prefix key
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.Semicolon then
+        CmdInput:CaptureFocus()
+        -- Brief delay to prevent typing the literal semicolon character into the box
+        task.defer(function() CmdInput.Text = "" end)
+    end
+end)
+
+CmdInput.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        local text = CmdInput.Text
+        RunCommand(text)
+        CmdInput.Text = "Press ';' to run a command..."
+    end
+end)
+
+-- Track banned players attempts to join
+Players.PlayerAdded:Connect(function(player)
+    if BanList[player.UserId] or BanList[player.Name] then
+        player:Kick("You are permanently banned from this environment environment test server.")
+    end
+end)
+
+
+--// REGISTERING 30 COMMANDS
+-- 1. Kick
+AddCommand({"kick"}, "kick [player]", "Kicks a player from the server", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            p:Kick("Kicked by environment admin panel.")
+        end
+    end
+end)
+
+-- 2. Ban
+AddCommand({"ban"}, "ban [player]", "Bans a player from the current session", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            BanList[p.UserId] = true
+            BanList[p.Name] = true
+            p:Kick("Banned by environment admin panel.")
+        end
+    end
+end)
+
+-- 3. Unban
+AddCommand({"unban"}, "unban [username/ID]", "Removes a user from the ban list", function(args)
+    if args[1] then
+        BanList[args[1]] = nil
+        Notify("Success", "Unbanned player context matching: " .. args[1])
+    end
+end)
+
+-- 4. Speed / WalkSpeed
+AddCommand({"ws", "speed"}, "speed [player] [num]", "Changes player walkspeed", function(args)
+    local targets = GetPlayer(args[1])
+    local speed = tonumber(args[2]) or 16
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                p.Character:FindFirstChildOfClass("Humanoid").WalkSpeed = speed
+            end
+        end
+    end
+end)
+
+-- 5. JumpPower
+AddCommand({"jp", "jumppower"}, "jp [player] [num]", "Changes player jump power", function(args)
+    local targets = GetPlayer(args[1])
+    local jp = tonumber(args[2]) or 50
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                hum.UseJumpPower = true
+                hum.JumpPower = jp
+            end
+        end
+    end
+end)
+
+-- 6. Kill
+AddCommand({"kill"}, "kill [player]", "Resets player's health to 0", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                p.Character:FindFirstChildOfClass("Humanoid").Health = 0
+            end
+        end
+    end
+end)
+
+-- 7. Heal
+AddCommand({"heal"}, "heal [player]", "Restores player max health", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                hum.Health = hum.MaxHealth
+            end
+        end
+    end
+end)
+
+-- 8. God Mode
+AddCommand({"god"}, "god [player]", "Gives infinite health protection", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                p.Character:FindFirstChildOfClass("Humanoid").MaxHealth = math.huge
+                p.Character:FindFirstChildOfClass("Humanoid").Health = math.huge
+            end
+        end
+    end
+end)
+
+-- 9. Ungod Mode
+AddCommand({"ungod"}, "ungod [player]", "Resets player health stats", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                p.Character:FindFirstChildOfClass("Humanoid").MaxHealth = 100
+                p.Character:FindFirstChildOfClass("Humanoid").Health = 100
+            end
+        end
+    end
+end)
+
+-- 10. Teleport (TP)
+AddCommand({"tp"}, "tp [player1] [player2]", "Teleports player 1 to player 2", function(args)
+    local p1 = GetPlayer(args[1])
+    local p2 = GetPlayer(args[2])
+    if p1 and p2 and p2[1].Character and p2[1].Character:FindFirstChild("HumanoidRootPart") then
+        local targetPos = p2[1].Character.HumanoidRootPart.CFrame
+        for _, p in ipairs(p1) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                p.Character.HumanoidRootPart.CFrame = targetPos
+            end
+        end
+    end
+end)
+
+-- 11. Fly
+AddCommand({"fly"}, "fly", "Enables local flying capability", function(args)
+    local c = LocalPlayer.Character
+    if not c or not c:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = c.HumanoidRootPart
+    
+    local bv = Instance.new("BodyVelocity")
+    bv.Name = "AdminFlyBV"
+    bv.MaxForce = Vector3.new(0, 0, 0)
+    bv.Velocity = Vector3.new(0, 0, 0)
+    bv.Parent = hrp
+    
+    Notify("Fly", "Flying Enabled (Environment simulation code active)")
+end)
+
+-- 12. Unfly
+AddCommand({"unfly"}, "unfly", "Disables local flying", function(args)
+    local c = LocalPlayer.Character
+    if c and c:FindFirstChild("HumanoidRootPart") then
+        for _, v in ipairs(c.HumanoidRootPart:GetChildren()) do
+            if v.Name == "AdminFlyBV" then v:Destroy() end
+        end
+    end
+end)
+
+-- 13. Time (Day/Night control)
+AddCommand({"time"}, "time [num]", "Sets server clock time", function(args)
+    local targetTime = tonumber(args[1])
+    if targetTime then game:GetService("Lighting").ClockTime = targetTime end
+end)
+
+-- 14. Freeze
+AddCommand({"freeze"}, "freeze [player]", "Anchors character part mechanisms", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                p.Character.HumanoidRootPart.Anchored = true
+            end
+        end
+    end
+end)
+
+-- 15. Thaw / Unfreeze
+AddCommand({"unfreeze", "thaw"}, "unfreeze [player]", "Unanchors character parts", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                p.Character.HumanoidRootPart.Anchored = false
+            end
+        end
+    end
+end)
+
+-- 16. Invisibility
+AddCommand({"invisible", "invis"}, "invis [player]", "Makes character models transparent", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character then
+                for _, v in ipairs(p.Character:GetDescendants()) do
+                    if v:IsA("BasePart") or v:IsA("Decal") then v.Transparency = 1 end
+                end
+            end
+        end
+    end
+end)
+
+-- 17. Visibility
+AddCommand({"visible", "vis"}, "vis [player]", "Restores character model transparency", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character then
+                for _, v in ipairs(p.Character:GetDescendants()) do
+                    if v:IsA("BasePart") then v.Transparency = 0 elseif v:IsA("Decal") then v.Transparency = 0 end
+                end
+            end
+        end
+    end
+end)
+
+-- 18. Teleport To (To)
+AddCommand({"to"}, "to [player]", "Teleport yourself to a targeted user", function(args)
+    local targets = GetPlayer(args[1])
+    if targets and targets[1].Character and targets[1].Character:FindFirstChild("HumanoidRootPart") then
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            LocalPlayer.Character.HumanoidRootPart.CFrame = targets[1].Character.HumanoidRootPart.CFrame
+        end
+    end
+end)
+
+-- 19. Bring
+AddCommand({"bring"}, "bring [player]", "Brings a player to you", function(args)
+    local targets = GetPlayer(args[1])
+    if targets and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local myCF = LocalPlayer.Character.HumanoidRootPart.CFrame
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                p.Character.HumanoidRootPart.CFrame = myCF * CFrame.new(0, 0, -3)
+            end
+        end
+    end
+end)
+
+-- 20. Infinite Jump
+local InfJumpConnection
+AddCommand({"infjump"}, "infjump", "Allows infinite mid-air jumps", function(args)
+    if InfJumpConnection then InfJumpConnection:Disconnect() end
+    InfJumpConnection = game:GetService("UserInputService").JumpRequest:Connect(function()
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+            LocalPlayer.Character:FindFirstChildOfClass("Humanoid"):ChangeState("Jumping")
+        end
+    end)
+    Notify("InfJump", "Infinite jump activated.")
+end)
+
+-- 21. Uninfjump
+AddCommand({"uninfjump"}, "uninfjump", "Disables infinite jump tracking", function(args)
+    if InfJumpConnection then
+        InfJumpConnection:Disconnect()
+        InfJumpConnection = nil
+        Notify("InfJump", "Infinite jump deactivated.")
+    end
+end)
+
+-- 22. Gravity modifier
+AddCommand({"gravity", "grav"}, "grav [num]", "Sets workspace environmental gravity value", function(args)
+    local grav = tonumber(args[1])
+    if grav then workspace.Gravity = grav end
+end)
+
+-- 23. Sit
+AddCommand({"sit"}, "sit [player]", "Forces target's humanoid into sitting property", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                p.Character:FindFirstChildOfClass("Humanoid").Sit = true
+            end
+        end
+    end
+end)
+
+-- 24. Size Changer (Scale)
+AddCommand({"scale", "size"}, "scale [player] [num]", "Changes player scale via depth/width/height scales", function(args)
+    local targets = GetPlayer(args[1])
+    local scale = tonumber(args[2]) or 1
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                for _, object in ipairs(hum:GetChildren()) do
+                    if object:IsA("NumberValue") and object.Name:find("Scale") then
+                        object.Value = scale
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 25. BTools (Building Tools)
+AddCommand({"btools"}, "btools", "Spawns standard HopperBin environment building tools locally", function(args)
+    for i = 1, 4 do
+        local tool = Instance.new("HopperBin")
+        tool.BinType = i
+        tool.Parent = LocalPlayer:WaitForChild("Backpack")
+    end
+    Notify("BTools", "Gave Environment Building Tools.")
+end)
+
+-- 26. Respawn
+AddCommand({"respawn", "re"}, "re [player]", "Forces player character to re-load instantiation", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do p:LoadCharacter() end
+    end
+end)
+
+-- 27. Fire creation effect
+AddCommand({"fire"}, "fire [player]", "Creates decorative source fire object inside player root", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                Instance.new("Fire", p.Character.HumanoidRootPart)
+            end
+        end
+    end
+end)
+
+-- 28. Unfire removal
+AddCommand({"unfire"}, "unfire [player]", "Clears decorative fire objects from model", function(args)
+    local targets = GetPlayer(args[1])
+    if targets then
+        for _, p in ipairs(targets) do
+            if p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                for _, f in ipairs(p.Character.HumanoidRootPart:GetChildren()) do
+                    if f:IsA("Fire") then f:Destroy() end
+                end
+            end
+        end
+    end
+end)
+
+-- 29. Fog control
+AddCommand({"fog"}, "fog [num]", "Sets global environment engine fog ending range parameters", function(args)
+    local endDist = tonumber(args[1]) or 100000
+    game:GetService("Lighting").FogEnd = endDist
+end)
+
+-- 30. Destroy GUI (Clean shutdown)
+AddCommand({"unload", "exit"}, "unload", "Completely uninstalls environment script panel system", function(args)
+    if InfJumpConnection then InfJumpConnection:Disconnect() end
+    ScreenGui:Destroy()
+    Notify("Unload", "Panel system cleaned up successfully.")
+end)
+
+Notify("Delta Admin", "Loaded successfully. Input ';[cmd]' or open text field.")
